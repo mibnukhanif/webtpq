@@ -8,6 +8,7 @@ import type {
   PpdbRegistration,
 } from '../types/cms';
 import { isSafeAssetUrl } from '../utils/cmsLogic';
+import codeGsFallback from '../../google-apps-script/code.gs?raw';
 
 /**
  * Synchronizes document title and <link id="app-favicon"> dynamically across the browser tab.
@@ -123,6 +124,16 @@ function assertAppsScriptConfigured(): void {
   }
 }
 
+async function parseLocalApiJson(res: Response) {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error(
+      'Server preview (/api) tidak aktif di hosting statis. Atur IS_PREVIEW = false (atau env VITE_IS_PREVIEW=false) dan VITE_APPS_SCRIPT_URL untuk terhubung ke Google Spreadsheet.'
+    );
+  }
+  return res.json();
+}
+
 async function parseAppsScriptResponse(res: Response) {
   const text = await res.text();
   try {
@@ -206,13 +217,21 @@ export async function fetchPublicCmsData(): Promise<{
     return { data: mergeWithDefaults(json.data), appsScriptUrl: APPS_SCRIPT_URL };
   }
 
-  const res = await fetch('/api/cms');
-  const json = await res.json();
-  if (!json.ok) throw new Error(json.error || 'Gagal memuat data.');
-  return {
-    data: mergeWithDefaults(json.data),
-    appsScriptUrl: json.appsScriptUrl || '',
-  };
+  try {
+    const res = await fetch('/api/cms');
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { data: structuredClone(DEFAULT_CMS_DATA), appsScriptUrl: '' };
+    }
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'Gagal memuat data.');
+    return {
+      data: mergeWithDefaults(json.data),
+      appsScriptUrl: json.appsScriptUrl || '',
+    };
+  } catch {
+    return { data: structuredClone(DEFAULT_CMS_DATA), appsScriptUrl: '' };
+  }
 }
 
 export async function fetchAdminCmsData(token: string): Promise<{
@@ -228,7 +247,7 @@ export async function fetchAdminCmsData(token: string): Promise<{
   const res = await fetch('/api/cms/admin', {
     headers: { Authorization: `Bearer ${token}` },
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal memuat data admin.');
   return {
     data: mergeWithDefaults(json.data),
@@ -253,7 +272,7 @@ export async function fetchAuthStatus(token?: string | null): Promise<AuthStatus
   const res = await fetch('/api/auth/status', {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   return {
     hasAdmin: Boolean(json.hasAdmin),
     envOverrideActive: Boolean(json.envOverrideActive),
@@ -278,7 +297,7 @@ export async function setupAdminAccount(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal membuat akun admin.');
   return { token: json.token, username: json.username };
 }
@@ -299,7 +318,7 @@ export async function loginAdmin(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Username atau password salah.');
   return { token: json.token, username: json.username };
 }
@@ -552,8 +571,15 @@ export async function deletePpdbRegistration(token: string, id: string): Promise
 }
 
 export async function fetchCodeGsSource(): Promise<string> {
-  const res = await fetch('/api/code-gs');
-  const json = await res.json();
-  if (!json.ok) throw new Error(json.error || 'Gagal memuat file code.gs.');
-  return json.code;
+  try {
+    const res = await fetch('/api/code-gs');
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const json = await res.json();
+      if (json.ok && typeof json.code === 'string') return json.code;
+    }
+  } catch {
+    // Fallback to bundled code.gs source on static hosting (Vercel / cPanel / Nginx)
+  }
+  return codeGsFallback;
 }

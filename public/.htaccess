@@ -1,0 +1,4 @@
+Options -MultiViews
+RewriteEngine On
+RewriteRule ^login/?$ /login.html [L]
+RewriteRule ^dashboard/?$ /dashboard.html [L]

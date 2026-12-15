@@ -6,11 +6,22 @@
  * - IS_PREVIEW = false -> Mengambil dan menyimpan data asli langsung dari Google Spreadsheet
  *                         melalui Web App URL Google Apps Script (file: google-apps-script/code.gs).
  */
-export const IS_PREVIEW = true;
+/**
+ * Ubah menjadi false (atau atur env VITE_IS_PREVIEW=false di Vercel/hosting)
+ * untuk membaca & menyimpan data asli langsung dari Google Spreadsheet.
+ */
+const DEFAULT_IS_PREVIEW = true;
+
+export const IS_PREVIEW =
+  import.meta.env.VITE_IS_PREVIEW === 'false'
+    ? false
+    : import.meta.env.VITE_IS_PREVIEW === 'true'
+      ? true
+      : DEFAULT_IS_PREVIEW;
 
 /**
  * Masukkan URL Web App Google Apps Script Anda di sini setelah deploy code.gs,
- * atau atur melalui VITE_APPS_SCRIPT_URL.
+ * atau atur melalui Environment Variable VITE_APPS_SCRIPT_URL.
  */
 export const APPS_SCRIPT_URL =
   import.meta.env.VITE_APPS_SCRIPT_URL ||

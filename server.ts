@@ -613,14 +613,14 @@ async function startServer() {
 
   // Protect /dashboard.html in preview mode so unauthenticated requests redirect immediately to /login.html
   app.get('/dashboard.html', (req: Request, res: Response, next: NextFunction) => {
-    let previewEnabled = true;
+    let previewEnabled = process.env.VITE_IS_PREVIEW !== 'false';
     try {
       const cfg = fs.readFileSync(path.resolve(process.cwd(), 'src', 'config', 'appConfig.ts'), 'utf8');
-      if (/export\s+const\s+IS_PREVIEW\s*=\s*false\b/.test(cfg)) {
+      if (/(?:DEFAULT_)?IS_PREVIEW\s*=\s*false\b/.test(cfg)) {
         previewEnabled = false;
       }
     } catch {
-      previewEnabled = true;
+      // Keep env-derived previewEnabled default
     }
     if (!previewEnabled) {
       next();
