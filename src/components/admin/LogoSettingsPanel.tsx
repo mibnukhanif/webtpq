@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Upload, Link2, RotateCcw, Save, CheckCircle2, Globe } from 'lucide-react';
 import type { SiteConfig } from '../../types/cms';
-import { DEFAULT_LOGO_SVG_DATA_URI } from '../../data/dummyData';
+import { DEFAULT_LOGO_SVG_DATA_URI } from '../../constants/dummyData';
 import { readAndOptimizeImageFile } from '../../services/cmsService';
 import { isSafeAssetUrl, resolveEffectiveLogo } from '../../utils/cmsLogic';
 import { SiteLogo } from '../SiteLogo';

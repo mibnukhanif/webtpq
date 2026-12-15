@@ -4,7 +4,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import { DEFAULT_CMS_DATA } from './src/data/dummyData';
+import { DEFAULT_CMS_DATA } from './src/constants/dummyData';
 import type { ArticleItem, FullCmsData, GalleryItem, PpdbRegistration } from './src/types/cms';
 import { createId, isSafeAssetUrl, isSameOriginHost, parseCookieValue } from './src/utils/cmsLogic';
 

@@ -324,22 +324,23 @@ function ensureSheets_() {
   // Isi data default otomatis jika Settings masih kosong pada spreadsheet baru
   if (settingsResult.sheet.getLastRow() < 2) {
     seedFullData_(getDefaultCmsData_());
-    return;
+    return true;
   }
 
-  // Migrasi otomatis sheet tabel jika berasal dari versi spreadsheet sebelumnya
+  // Migrasi otomatis sheet tabel jika berasal dari versi spreadsheet sebelumnya atau kosong
   var defaults = getDefaultCmsData_();
   var settingsMap = readSettingsMap_();
-  if (programsResult.created && programsResult.sheet.getLastRow() < 2) {
+  if (programsResult.sheet.getLastRow() < 2 && (programsResult.created || settingsMap.programs === undefined)) {
     var progSeed = Array.isArray(settingsMap.programs) ? settingsMap.programs : defaults.programs;
     replaceTableRows_(SHEET_PROGRAMS, progSeed, PROGRAM_COLUMNS);
   }
-  if (facilitiesResult.created && facilitiesResult.sheet.getLastRow() < 2) {
+  if (facilitiesResult.sheet.getLastRow() < 2 && (facilitiesResult.created || settingsMap.facilities === undefined)) {
     var facSeed = Array.isArray(settingsMap.facilities)
       ? settingsMap.facilities
       : defaults.facilities;
     replaceTableRows_(SHEET_FACILITIES, facSeed, FACILITY_COLUMNS);
   }
+  return false;
 }
 
 function ensureSheetHeaders_(ss, name, headers) {
@@ -408,10 +409,23 @@ function saveSettingsSections_(sections) {
   for (var k = 0; k < keys.length; k++) {
     var section = keys[k];
     var serialized = JSON.stringify(sections[section]);
+    if (serialized.length > 49500) {
+      throw new Error(
+        'Ukuran data bagian "' +
+          section +
+          '" melebihi batas 50.000 karakter sel Google Sheets. Gunakan URL gambar eksternal atau unggah gambar dengan ukuran lebih kecil.'
+      );
+    }
     if (rowMap[section]) {
-      sheet.getRange(rowMap[section], 2).setValue(serialized);
+      var existingCell = sheet.getRange(rowMap[section], 2);
+      existingCell.setNumberFormat('@');
+      existingCell.setValue(serialized);
     } else {
-      sheet.appendRow([section, serialized]);
+      var nextSettingsRow = Math.max(2, sheet.getLastRow() + 1);
+      var newRange = sheet.getRange(nextSettingsRow, 1, 1, 2);
+      newRange.setNumberFormat('@');
+      newRange.setValues([[section, serialized]]);
+      rowMap[section] = nextSettingsRow;
     }
   }
 
@@ -561,10 +575,13 @@ function updateRegistrationStatus_(id, status) {
   if (!sheet || sheet.getLastRow() < 2) return;
   if (status !== 'Menunggu' && status !== 'Diterima' && status !== 'Cadangan') return;
   var targetId = String(id || '').trim();
+  var statusCol = REGISTRATION_COLUMNS.indexOf('status') + 1;
   var ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
   for (var i = 0; i < ids.length; i++) {
     if (String(ids[i][0]).trim() === targetId) {
-      sheet.getRange(i + 2, 10).setValue(status);
+      var cell = sheet.getRange(i + 2, statusCol);
+      cell.setNumberFormat('@');
+      cell.setValue(status);
       SpreadsheetApp.flush();
       return;
     }
@@ -677,8 +694,10 @@ function seedFullData_(data) {
  * mereset seluruh sheet dengan struktur & data default terbaru TPQ Nurul Hikmah.
  */
 function initDefaultSpreadsheetData() {
-  ensureSheets_();
-  seedFullData_(getDefaultCmsData_());
+  var seeded = ensureSheets_();
+  if (!seeded) {
+    seedFullData_(getDefaultCmsData_());
+  }
 }
 
 function getDefaultCmsData_() {

@@ -16,7 +16,7 @@ import {
   buildPpdbWhatsAppUrl,
   buildContactParentWhatsAppUrl,
 } from './cmsLogic';
-import { DEFAULT_CMS_DATA, DEFAULT_LOGO_SVG_DATA_URI } from '../data/dummyData';
+import { DEFAULT_CMS_DATA, DEFAULT_LOGO_SVG_DATA_URI } from '../constants/dummyData';
 
 test('isSafeAssetUrl accepts safe paths and blocks unsafe protocols', () => {
   assert.equal(isSafeAssetUrl('https://example.com/logo.png'), true);

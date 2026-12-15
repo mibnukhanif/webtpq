@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_CMS_DATA } from '../data/dummyData';
+import { DEFAULT_CMS_DATA } from '../constants/dummyData';
 import type { AuthStatusResponse, FullCmsData } from '../types/cms';
 import {
   fetchAuthStatus,

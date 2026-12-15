@@ -1,5 +1,5 @@
 import { APPS_SCRIPT_URL, IS_PREVIEW } from '../config/appConfig';
-import { DEFAULT_CMS_DATA, DEFAULT_LOGO_SVG_DATA_URI } from '../data/dummyData';
+import { DEFAULT_CMS_DATA, DEFAULT_LOGO_SVG_DATA_URI } from '../constants/dummyData';
 import type {
   ArticleItem,
   AuthStatusResponse,
@@ -54,22 +54,39 @@ export function readAndOptimizeImageFile(
       const img = new Image();
       img.onerror = () => reject(new Error('Format gambar tidak valid.'));
       img.onload = () => {
-        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(result);
-          return;
+        const MAX_SHEETS_CELL_CHARS = 44000;
+        const renderAt = (dim: number, mime: string, quality?: number): string => {
+          const scale = Math.min(1, dim / Math.max(img.width, img.height));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return result;
+          ctx.drawImage(img, 0, 0, width, height);
+          return quality !== undefined ? canvas.toDataURL(mime, quality) : canvas.toDataURL(mime);
+        };
+
+        let dataUrl = renderAt(
+          maxDimension,
+          preferPng ? 'image/png' : 'image/jpeg',
+          preferPng ? undefined : 0.85
+        );
+
+        if (dataUrl.length > MAX_SHEETS_CELL_CHARS) {
+          const attempts: Array<[number, string, number]> = [
+            [Math.min(maxDimension, 640), 'image/jpeg', 0.78],
+            [Math.min(maxDimension, 520), 'image/jpeg', 0.68],
+            [Math.min(maxDimension, 400), 'image/jpeg', 0.58],
+            [Math.min(maxDimension, 280), 'image/jpeg', 0.5],
+          ];
+          for (const [dim, mime, q] of attempts) {
+            const candidate = renderAt(dim, mime, q);
+            dataUrl = candidate;
+            if (candidate.length <= MAX_SHEETS_CELL_CHARS) break;
+          }
         }
-        ctx.drawImage(img, 0, 0, width, height);
-        const outputMime = preferPng ? 'image/png' : 'image/jpeg';
-        const dataUrl = preferPng
-          ? canvas.toDataURL(outputMime)
-          : canvas.toDataURL(outputMime, 0.85);
         resolve(dataUrl);
       };
       img.src = result;
@@ -347,6 +364,10 @@ export async function restoreAdminSession(): Promise<{
       method: 'POST',
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
     });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { authenticated: false };
+    }
     const json = await res.json();
     if (json.ok && json.authenticated && json.token && json.username) {
       return { authenticated: true, token: json.token, username: json.username };
@@ -399,7 +420,7 @@ export async function updateAdminCredentials(
     },
     body: JSON.stringify({ currentPassword, username, password }),
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal memperbarui akun.');
   return { token: json.token, username: json.username };
 }
@@ -428,7 +449,7 @@ export async function saveCmsSettings(
     },
     body: JSON.stringify(payload),
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal menyimpan pengaturan.');
   return mergeWithDefaults(json.data);
 }
@@ -451,7 +472,7 @@ export async function saveCmsArticle(
     },
     body: JSON.stringify(article),
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal menyimpan artikel.');
   return mergeWithDefaults(json.data);
 }
@@ -467,7 +488,7 @@ export async function deleteCmsArticle(token: string, id: string): Promise<FullC
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal menghapus artikel.');
   return mergeWithDefaults(json.data);
 }
@@ -490,7 +511,7 @@ export async function saveCmsGalleryItem(
     },
     body: JSON.stringify(galleryItem),
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal menyimpan galeri.');
   return mergeWithDefaults(json.data);
 }
@@ -506,7 +527,7 @@ export async function deleteCmsGalleryItem(token: string, id: string): Promise<F
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal menghapus foto.');
   return mergeWithDefaults(json.data);
 }
@@ -525,7 +546,7 @@ export async function submitPpdbRegistration(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(registration),
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal mengirim pendaftaran.');
   return json.registration;
 }
@@ -549,7 +570,7 @@ export async function updatePpdbStatus(
     },
     body: JSON.stringify({ status }),
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal memperbarui status.');
   return mergeWithDefaults(json.data);
 }
@@ -565,7 +586,7 @@ export async function deletePpdbRegistration(token: string, id: string): Promise
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  const json = await res.json();
+  const json = await parseLocalApiJson(res);
   if (!json.ok) throw new Error(json.error || 'Gagal menghapus data pendaftar.');
   return mergeWithDefaults(json.data);
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { DEFAULT_LOGO_SVG_DATA_URI } from '../data/dummyData';
+import { DEFAULT_LOGO_SVG_DATA_URI } from '../constants/dummyData';
 import { isSafeAssetUrl } from '../utils/cmsLogic';
 
 interface SiteLogoProps {
