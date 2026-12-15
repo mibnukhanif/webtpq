@@ -1,0 +1,6 @@
+{
+  "name": "TPQ Nurul Hikmah",
+  "description": "Website resmi TPQ Nurul Hikmah lengkap dengan sistem manajemen konten (CMS), galeri foto, artikel blog, pendaftaran santri PPDB online, dan backend Google Spreadsheet (code.gs).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
