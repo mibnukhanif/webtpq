@@ -29,7 +29,6 @@ import {
   X,
   Lock,
   Sparkles,
-  Maximize2,
   Building2,
   Wind,
   Trees,
@@ -45,9 +44,9 @@ import {
   filterArticles,
   getVisibleGallerySlice,
   isSafeAssetUrl,
-  resolveGoogleMapsUrl,
   resolveYouTubeThumbnailUrl,
 } from '../utils/cmsLogic';
+import { GoogleMapsPreview } from './GoogleMapsPreview';
 import { SiteLogo } from './SiteLogo';
 import {
   AboutDetailModal,
@@ -146,11 +145,6 @@ export function PublicHomePage({ cmsData, onOpenAdmin }: PublicHomePageProps) {
   const { siteConfig, hero, features, about, ppdb, facilities, articles, gallery } = cmsData;
   const publishedArticles = filterArticles(articles).slice(0, 3);
   const visibleGallery = getVisibleGallerySlice(gallery, galleryOffset, 5);
-  const googleMapsUrl = resolveGoogleMapsUrl(
-    siteConfig.mapUrl,
-    siteConfig.mapLabel,
-    siteConfig.address
-  );
   const effectiveAboutVideoUrl = about.videoUrl.trim() || hero.videoUrl.trim();
   const effectiveHeroVideoUrl = hero.videoUrl.trim() || about.videoUrl.trim();
   const youtubeThumbUrl = resolveYouTubeThumbnailUrl(effectiveAboutVideoUrl);
@@ -997,30 +991,14 @@ export function PublicHomePage({ cmsData, onOpenAdmin }: PublicHomePageProps) {
             {/* Lokasi TPQ Mini Map */}
             <div className="lg:col-span-2 space-y-2.5">
               <h4 className="text-sm font-bold text-white">Lokasi TPQ</h4>
-              <div className="relative rounded-xl overflow-hidden bg-[#D9ECE7] h-24 border border-white/20 p-2.5 flex items-center justify-center">
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 200 100"
-                  className="absolute inset-0 w-full h-full opacity-70"
-                >
-                  <path d="M0 30 L200 50 M40 0 L60 100 M140 0 L120 100" stroke="#99C7BD" strokeWidth="6" fill="none" />
-                  <path d="M0 75 L200 20" stroke="#FFFFFF" strokeWidth="4" fill="none" />
-                </svg>
-                <div className="relative z-10 flex items-center gap-1.5 bg-white/95 text-[#0D3B36] px-2.5 py-1 rounded-lg shadow text-[11px] font-bold">
-                  <MapPin className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                  <span className="truncate max-w-[110px]">{siteConfig.mapLabel}</span>
-                </div>
-                <a
-                  href={googleMapsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Buka lokasi TPQ di Google Maps"
-                  title="Buka di Google Maps"
-                  className="absolute top-1.5 right-1.5 z-10 w-6 h-6 rounded bg-white/90 text-slate-700 flex items-center justify-center hover:bg-white shadow-xs transition-colors"
-                >
-                  <Maximize2 className="w-3 h-3" />
-                </a>
-              </div>
+              <GoogleMapsPreview
+                mapUrl={siteConfig.mapUrl}
+                mapEmbedUrl={siteConfig.mapEmbedUrl}
+                mapLabel={siteConfig.mapLabel}
+                address={siteConfig.address}
+                siteName={siteConfig.siteName}
+                heightClass="h-28"
+              />
             </div>
           </div>
 

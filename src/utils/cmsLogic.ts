@@ -43,6 +43,56 @@ export function resolveEffectiveLogo(
 }
 
 /**
+ * Extracts the `src` URL if an admin pastes a full `<iframe src="...">` embed snippet,
+ * otherwise returns the trimmed input string.
+ */
+export function extractGoogleMapsIframeSrc(rawInput: string | undefined): string {
+  const trimmed = (rawInput ?? '').trim();
+  if (!trimmed) return '';
+  if (/<iframe\b/i.test(trimmed)) {
+    const match = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(trimmed);
+    const extracted = (match?.[1] || match?.[2] || match?.[3] || '').trim();
+    return extracted;
+  }
+  return trimmed;
+}
+
+/**
+ * Checks whether a parsed URL points to an official Google Maps / Google shortener domain.
+ */
+export function isValidGoogleMapsHost(parsed: URL): boolean {
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'maps.app.goo.gl') return true;
+  if (host === 'goo.gl') return parsed.pathname.toLowerCase().startsWith('/maps');
+  if (host === 'g.co') return parsed.pathname.toLowerCase().startsWith('/kgs');
+  if (/^maps\.google\.[a-z.]{2,6}$/.test(host)) return true;
+  if (/^(?:www\.)?google\.[a-z.]{2,6}$/.test(host)) {
+    return parsed.pathname.toLowerCase().startsWith('/maps');
+  }
+  return false;
+}
+
+/**
+ * Returns true if the URL is a Google Maps shortened share URL (e.g. maps.app.goo.gl or goo.gl/maps).
+ */
+export function isShortGoogleMapsUrl(url: string | undefined): boolean {
+  const cleaned = extractGoogleMapsIframeSrc(url);
+  if (!cleaned) return false;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'maps.app.goo.gl') return parsed.pathname.length > 1;
+    if (host === 'goo.gl') return parsed.pathname.toLowerCase().startsWith('/maps/');
+    if (host === 'g.co') return parsed.pathname.toLowerCase().startsWith('/kgs/');
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Resolves a safe external Google Maps URL for opening the TPQ location in a new tab.
  * Accepts valid http/https links or constructs a Google Maps search query from label and address.
  */
@@ -51,7 +101,7 @@ export function resolveGoogleMapsUrl(
   mapLabel: string,
   address: string
 ): string {
-  const candidate = (mapUrl ?? '').trim();
+  const candidate = extractGoogleMapsIframeSrc(mapUrl);
   if (candidate) {
     try {
       const parsed = new URL(candidate);
@@ -64,6 +114,160 @@ export function resolveGoogleMapsUrl(
   }
   const query = [mapLabel.trim(), address.trim()].filter(Boolean).join(', ') || 'TPQ Nurul Hikmah';
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+export interface GoogleMapsEmbedResolution {
+  embedUrl: string | null;
+  isShortLink: boolean;
+  isValidInput: boolean;
+}
+
+function buildGoogleMapsEmbedFromQuery(query: string, zoom = '15'): string {
+  const zNum = Number(zoom);
+  const clampedZoom = Number.isFinite(zNum) && zNum >= 3 && zNum <= 21 ? Math.round(zNum) : 15;
+  return `https://www.google.com/maps?q=${encodeURIComponent(query)}&hl=id&z=${clampedZoom}&output=embed`;
+}
+
+/**
+ * Validates and converts a Google Maps link (or saved embed URL) into a safe embeddable iframe URL.
+ * Returns `embedUrl: null` when the link is empty, invalid, or an unresolved short link.
+ */
+export function resolveGoogleMapsEmbedUrl(
+  mapUrl: string | undefined,
+  mapEmbedUrl?: string | undefined
+): GoogleMapsEmbedResolution {
+  const savedEmbed = extractGoogleMapsIframeSrc(mapEmbedUrl);
+  if (savedEmbed) {
+    try {
+      const parsedEmbed = new URL(savedEmbed);
+      if (isValidGoogleMapsHost(parsedEmbed)) {
+        const lowerPath = parsedEmbed.pathname.toLowerCase();
+        const isEmbedPath =
+          lowerPath.startsWith('/maps/embed') ||
+          lowerPath.startsWith('/maps/d/embed') ||
+          /^\/maps\/d\/u\/\d+\/embed/.test(lowerPath) ||
+          parsedEmbed.searchParams.get('output') === 'embed';
+        if (isEmbedPath) {
+          parsedEmbed.protocol = 'https:';
+          return { embedUrl: parsedEmbed.toString(), isShortLink: false, isValidInput: true };
+        }
+      }
+    } catch {
+      // Ignore invalid saved embed and fall back to parsing mapUrl
+    }
+  }
+
+  const candidate = extractGoogleMapsIframeSrc(mapUrl);
+  if (!candidate) {
+    return { embedUrl: null, isShortLink: false, isValidInput: false };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return { embedUrl: null, isShortLink: false, isValidInput: false };
+  }
+
+  if (!isValidGoogleMapsHost(parsed)) {
+    return { embedUrl: null, isShortLink: false, isValidInput: false };
+  }
+
+  if (isShortGoogleMapsUrl(candidate)) {
+    return { embedUrl: null, isShortLink: true, isValidInput: true };
+  }
+
+  const lowerPath = parsed.pathname.toLowerCase();
+
+  // Official embed URL or output=embed URL already ready
+  if (
+    lowerPath.startsWith('/maps/embed') ||
+    lowerPath.startsWith('/maps/d/embed') ||
+    /^\/maps\/d\/u\/\d+\/embed/.test(lowerPath) ||
+    parsed.searchParams.get('output') === 'embed'
+  ) {
+    parsed.protocol = 'https:';
+    return { embedUrl: parsed.toString(), isShortLink: false, isValidInput: true };
+  }
+
+  // Google My Maps viewer URL -> convert /viewer to /embed
+  if (lowerPath.startsWith('/maps/d/') && /\/viewer\/?$/.test(lowerPath)) {
+    parsed.protocol = 'https:';
+    parsed.pathname = parsed.pathname.replace(/\/viewer\/?$/i, '/embed');
+    return { embedUrl: parsed.toString(), isShortLink: false, isValidInput: true };
+  }
+
+  // Extract zoom if present in /@lat,lng,17z
+  const atMatch = /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?)z)?/.exec(
+    `${parsed.pathname}${parsed.search}`
+  );
+  const zoom = atMatch?.[3];
+
+  // 1. Most accurate pin coordinates from Google Maps data segment (!3dLAT!4dLNG)
+  const pinMatch = /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(candidate);
+  if (pinMatch) {
+    return {
+      embedUrl: buildGoogleMapsEmbedFromQuery(`${pinMatch[1]},${pinMatch[2]}`, zoom),
+      isShortLink: false,
+      isValidInput: true,
+    };
+  }
+
+  // 2. Explicit query / coordinate parameters (?q=, ?query=, ?ll=, ?destination=, ?center=)
+  const paramQuery =
+    parsed.searchParams.get('q') ||
+    parsed.searchParams.get('query') ||
+    parsed.searchParams.get('ll') ||
+    parsed.searchParams.get('sll') ||
+    parsed.searchParams.get('center') ||
+    parsed.searchParams.get('destination');
+  if (paramQuery && paramQuery.trim()) {
+    return {
+      embedUrl: buildGoogleMapsEmbedFromQuery(paramQuery.trim(), zoom),
+      isShortLink: false,
+      isValidInput: true,
+    };
+  }
+
+  // 3. Google Maps CID parameter
+  const cid = parsed.searchParams.get('cid');
+  if (cid && /^\d+$/.test(cid.trim())) {
+    return {
+      embedUrl: `https://www.google.com/maps?cid=${encodeURIComponent(cid.trim())}&hl=id&output=embed`,
+      isShortLink: false,
+      isValidInput: true,
+    };
+  }
+
+  // 4. Viewport coordinates /@lat,lng
+  if (atMatch) {
+    return {
+      embedUrl: buildGoogleMapsEmbedFromQuery(`${atMatch[1]},${atMatch[2]}`, zoom),
+      isShortLink: false,
+      isValidInput: true,
+    };
+  }
+
+  // 5. Place or search path segment: /maps/place/Nama+Tempat/ or /maps/search/Nama+Tempat/
+  const pathPlaceMatch = /\/maps\/(?:place|search)\/([^/]+)/i.exec(parsed.pathname);
+  if (pathPlaceMatch?.[1]) {
+    let decoded = pathPlaceMatch[1];
+    try {
+      decoded = decodeURIComponent(decoded.replace(/\+/g, ' '));
+    } catch {
+      decoded = decoded.replace(/\+/g, ' ');
+    }
+    const cleanPlace = decoded.trim();
+    if (cleanPlace && !cleanPlace.startsWith('@')) {
+      return {
+        embedUrl: buildGoogleMapsEmbedFromQuery(cleanPlace, '15'),
+        isShortLink: false,
+        isValidInput: true,
+      };
+    }
+  }
+
+  return { embedUrl: null, isShortLink: false, isValidInput: false };
 }
 
 /**

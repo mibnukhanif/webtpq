@@ -604,3 +604,42 @@ export async function fetchCodeGsSource(): Promise<string> {
   }
   return codeGsFallback;
 }
+
+export async function resolveShortGoogleMapsUrl(
+  shortUrl: string
+): Promise<{ resolvedUrl: string; embedUrl: string | null }> {
+  const trimmed = shortUrl.trim();
+  if (!trimmed) return { resolvedUrl: '', embedUrl: null };
+
+  if (!IS_PREVIEW) {
+    try {
+      const json = await callAppsScriptGet({ action: 'resolveMapUrl', url: trimmed });
+      if (json.ok && typeof json.embedUrl === 'string' && json.embedUrl) {
+        return {
+          resolvedUrl: typeof json.resolvedUrl === 'string' ? json.resolvedUrl : trimmed,
+          embedUrl: json.embedUrl,
+        };
+      }
+    } catch {
+      // Fall back to /api/resolve-map below when local/Node proxy is available
+    }
+  }
+
+  try {
+    const res = await fetch(`/api/resolve-map?url=${encodeURIComponent(trimmed)}`);
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { resolvedUrl: trimmed, embedUrl: null };
+    }
+    const json = await res.json();
+    if (json.ok) {
+      return {
+        resolvedUrl: typeof json.resolvedUrl === 'string' ? json.resolvedUrl : trimmed,
+        embedUrl: typeof json.embedUrl === 'string' && json.embedUrl ? json.embedUrl : null,
+      };
+    }
+  } catch {
+    // Graceful fallback when offline or blocked
+  }
+  return { resolvedUrl: trimmed, embedUrl: null };
+}

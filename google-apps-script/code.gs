@@ -84,6 +84,16 @@ function doGet(e) {
       });
     }
 
+    if (action === 'resolveMapUrl') {
+      var mapInput = String(params.url || '').trim();
+      var resolvedInfo = resolveGoogleMapsUrlForEmbed_(mapInput);
+      return jsonResponse_({
+        ok: true,
+        resolvedUrl: resolvedInfo.resolvedUrl,
+        embedUrl: resolvedInfo.embedUrl,
+      });
+    }
+
     // Default public getAll
     return jsonResponse_({
       ok: true,
@@ -398,6 +408,21 @@ function readSettingsMap_() {
 }
 
 function saveSettingsSections_(sections) {
+  if (sections && sections.siteConfig) {
+    var cfg = sections.siteConfig;
+    var cleanedMapUrl = extractGoogleMapsIframeSrc_(cfg.mapUrl);
+    cfg.mapUrl = cleanedMapUrl;
+    var currentEmbed = extractGoogleMapsIframeSrc_(cfg.mapEmbedUrl);
+    if (!currentEmbed && cleanedMapUrl) {
+      var resolvedMap = resolveGoogleMapsUrlForEmbed_(cleanedMapUrl);
+      cfg.mapEmbedUrl = resolvedMap.embedUrl || '';
+    } else if (!cleanedMapUrl) {
+      cfg.mapEmbedUrl = '';
+    } else {
+      cfg.mapEmbedUrl = currentEmbed;
+    }
+  }
+
   var sheet = getSpreadsheet_().getSheetByName(SHEET_SETTINGS);
   var keys = Object.keys(sections);
   var existingRows =
@@ -977,6 +1002,111 @@ function getDefaultCmsData_() {
       },
     ],
   };
+}
+
+function extractGoogleMapsIframeSrc_(rawInput) {
+  var trimmed = String(rawInput || '').trim();
+  if (!trimmed) return '';
+  if (/<iframe\b/i.test(trimmed)) {
+    var match = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(trimmed);
+    return String((match && (match[1] || match[2] || match[3])) || '').trim();
+  }
+  return trimmed;
+}
+
+function isAllowedGoogleMapsUrl_(url) {
+  var match = /^https?:\/\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?/i.exec(String(url || '').trim());
+  if (!match) return false;
+  var host = match[1].toLowerCase();
+  var path = (match[2] || '/').toLowerCase();
+  if (host === 'maps.app.goo.gl') return true;
+  if (host === 'goo.gl') return path.indexOf('/maps') === 0;
+  if (host === 'g.co') return path.indexOf('/kgs') === 0;
+  if (/^maps\.google\.[a-z.]{2,6}$/.test(host)) return true;
+  if (/^(?:www\.)?google\.[a-z.]{2,6}$/.test(host)) return path.indexOf('/maps') === 0;
+  return false;
+}
+
+function deriveEmbedFromGoogleMapsUrl_(url) {
+  var candidate = extractGoogleMapsIframeSrc_(url);
+  if (!isAllowedGoogleMapsUrl_(candidate)) return '';
+
+  if (/\/maps\/(?:embed|d\/embed|d\/u\/\d+\/embed)/i.test(candidate) || /[?&]output=embed\b/i.test(candidate)) {
+    return candidate.replace(/^http:\/\//i, 'https://');
+  }
+  if (/\/maps\/d\/(?:u\/\d+\/)?viewer\b/i.test(candidate)) {
+    return candidate.replace(/^http:\/\//i, 'https://').replace(/\/viewer\b/i, '/embed');
+  }
+
+  var atMatch = /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?)z)?/.exec(candidate);
+  var zoom = (atMatch && atMatch[3]) || '16';
+  var pinMatch = /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(candidate);
+  if (pinMatch) {
+    return 'https://www.google.com/maps?q=' + encodeURIComponent(pinMatch[1] + ',' + pinMatch[2]) + '&hl=id&z=' + zoom + '&output=embed';
+  }
+
+  var qMatch = /[?&](?:q|query|ll|sll|center|destination)=([^&#]+)/i.exec(candidate);
+  if (qMatch && qMatch[1]) {
+    var decodedQ = decodeURIComponent(qMatch[1].replace(/\+/g, ' ')).trim();
+    if (decodedQ) {
+      return 'https://www.google.com/maps?q=' + encodeURIComponent(decodedQ) + '&hl=id&z=' + zoom + '&output=embed';
+    }
+  }
+
+  var cidMatch = /[?&]cid=(\d+)/i.exec(candidate);
+  if (cidMatch && cidMatch[1]) {
+    return 'https://www.google.com/maps?cid=' + encodeURIComponent(cidMatch[1]) + '&hl=id&output=embed';
+  }
+
+  if (atMatch) {
+    return 'https://www.google.com/maps?q=' + encodeURIComponent(atMatch[1] + ',' + atMatch[2]) + '&hl=id&z=' + zoom + '&output=embed';
+  }
+
+  var placeMatch = /\/maps\/(?:place|search)\/([^/?#]+)/i.exec(candidate);
+  if (placeMatch && placeMatch[1]) {
+    var placeName = decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim();
+    if (placeName && placeName.charAt(0) !== '@') {
+      return 'https://www.google.com/maps?q=' + encodeURIComponent(placeName) + '&hl=id&z=15&output=embed';
+    }
+  }
+
+  return '';
+}
+
+function resolveGoogleMapsUrlForEmbed_(rawUrl) {
+  var cleaned = extractGoogleMapsIframeSrc_(rawUrl);
+  if (!isAllowedGoogleMapsUrl_(cleaned)) {
+    return { resolvedUrl: cleaned, embedUrl: '' };
+  }
+  var direct = deriveEmbedFromGoogleMapsUrl_(cleaned);
+  if (direct) {
+    return { resolvedUrl: cleaned, embedUrl: direct };
+  }
+  var current = cleaned;
+  for (var hop = 0; hop < 5; hop++) {
+    if (!isAllowedGoogleMapsUrl_(current)) break;
+    try {
+      var res = UrlFetchApp.fetch(current, {
+        followRedirects: false,
+        muteHttpExceptions: true,
+      });
+      var code = res.getResponseCode();
+      var headers = res.getHeaders();
+      var loc = headers.Location || headers.location;
+      if (loc && code >= 300 && code < 400) {
+        current = String(loc);
+        var derived = deriveEmbedFromGoogleMapsUrl_(current);
+        if (derived) {
+          return { resolvedUrl: current, embedUrl: derived };
+        }
+      } else {
+        break;
+      }
+    } catch (e) {
+      break;
+    }
+  }
+  return { resolvedUrl: current, embedUrl: deriveEmbedFromGoogleMapsUrl_(current) };
 }
 
 function jsonResponse_(obj) {

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   isSafeAssetUrl,
   resolveEffectiveLogo,
+  extractGoogleMapsIframeSrc,
+  isShortGoogleMapsUrl,
+  resolveGoogleMapsEmbedUrl,
   resolveGoogleMapsUrl,
   extractYouTubeVideoId,
   resolveYouTubeEmbedUrl,
@@ -98,6 +101,58 @@ test('resolveGoogleMapsUrl accepts valid http/https links and falls back safely 
     resolveGoogleMapsUrl('', 'TPQ Nurul Hikmah', 'Kota Harapan'),
     'https://www.google.com/maps/search/?api=1&query=TPQ%20Nurul%20Hikmah%2C%20Kota%20Harapan'
   );
+});
+
+test('Google Maps embed helpers validate hosts, extract iframe src, flag short links, and build embed URLs', () => {
+  assert.equal(
+    extractGoogleMapsIframeSrc('<iframe src="https://www.google.com/maps/embed?pb=!1m18" width="600"></iframe>'),
+    'https://www.google.com/maps/embed?pb=!1m18'
+  );
+
+  assert.equal(isShortGoogleMapsUrl('https://maps.app.goo.gl/abc123'), true);
+  assert.equal(isShortGoogleMapsUrl('https://goo.gl/maps/xyz789'), true);
+  assert.equal(isShortGoogleMapsUrl('https://www.google.com/maps/place/Monas/@-6.175392,106.827153,17z'), false);
+
+  const placeWithPin = resolveGoogleMapsEmbedUrl(
+    'https://www.google.com/maps/place/TPQ+Nurul+Hikmah/@-6.2087634,106.845599,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d-6.2091111!4d106.8462222'
+  );
+  assert.equal(placeWithPin.isValidInput, true);
+  assert.equal(placeWithPin.isShortLink, false);
+  assert.equal(
+    placeWithPin.embedUrl,
+    'https://www.google.com/maps?q=-6.2091111%2C106.8462222&hl=id&z=17&output=embed'
+  );
+
+  const searchLink = resolveGoogleMapsEmbedUrl(
+    'https://www.google.com/maps/search/?api=1&query=TPQ+Nurul+Hikmah,+Kota+Harapan'
+  );
+  assert.equal(searchLink.isValidInput, true);
+  assert.equal(
+    searchLink.embedUrl,
+    'https://www.google.com/maps?q=TPQ%20Nurul%20Hikmah%2C%20Kota%20Harapan&hl=id&z=15&output=embed'
+  );
+
+  const directEmbed = resolveGoogleMapsEmbedUrl('https://www.google.com/maps/embed?pb=!1m18!1m12');
+  assert.equal(directEmbed.embedUrl, 'https://www.google.com/maps/embed?pb=!1m18!1m12');
+
+  const unresolvedShort = resolveGoogleMapsEmbedUrl('https://maps.app.goo.gl/abc123');
+  assert.equal(unresolvedShort.isShortLink, true);
+  assert.equal(unresolvedShort.embedUrl, null);
+
+  const resolvedShort = resolveGoogleMapsEmbedUrl(
+    'https://maps.app.goo.gl/abc123',
+    'https://www.google.com/maps?q=-6.2091,106.8462&hl=id&z=16&output=embed'
+  );
+  assert.equal(resolvedShort.isShortLink, false);
+  assert.equal(
+    resolvedShort.embedUrl,
+    'https://www.google.com/maps?q=-6.2091,106.8462&hl=id&z=16&output=embed'
+  );
+
+  const emptyOrBad = resolveGoogleMapsEmbedUrl('https://evil.example.com/phish');
+  assert.equal(emptyOrBad.isValidInput, false);
+  assert.equal(emptyOrBad.embedUrl, null);
+  assert.equal(resolveGoogleMapsEmbedUrl('').embedUrl, null);
 });
 
 test('YouTube URL helpers extract ID, build embed URL, and derive thumbnail across formats', () => {

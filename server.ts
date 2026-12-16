@@ -6,7 +6,16 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { DEFAULT_CMS_DATA } from './src/constants/dummyData';
 import type { ArticleItem, FullCmsData, GalleryItem, PpdbRegistration } from './src/types/cms';
-import { createId, isSafeAssetUrl, isSameOriginHost, parseCookieValue } from './src/utils/cmsLogic';
+import {
+  createId,
+  extractGoogleMapsIframeSrc,
+  isSafeAssetUrl,
+  isSameOriginHost,
+  isShortGoogleMapsUrl,
+  isValidGoogleMapsHost,
+  parseCookieValue,
+  resolveGoogleMapsEmbedUrl,
+} from './src/utils/cmsLogic';
 
 dotenv.config();
 
@@ -193,6 +202,60 @@ async function startServer() {
       res.json({ ok: true, code: source });
     } catch {
       res.status(404).json({ ok: false, error: 'File code.gs tidak ditemukan.' });
+    }
+  });
+
+  // Resolve shortened Google Maps share links (maps.app.goo.gl / goo.gl/maps) into embeddable URLs
+  app.get('/api/resolve-map', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+    const cleaned = extractGoogleMapsIframeSrc(rawUrl);
+    if (!cleaned) {
+      res.status(400).json({ ok: false, error: 'URL Google Maps wajib diisi.' });
+      return;
+    }
+    try {
+      const parsed = new URL(cleaned);
+      if (!isValidGoogleMapsHost(parsed)) {
+        res.status(400).json({ ok: false, error: 'URL bukan tautan resmi Google Maps.' });
+        return;
+      }
+      const direct = resolveGoogleMapsEmbedUrl(cleaned);
+      if (direct.embedUrl) {
+        res.json({ ok: true, resolvedUrl: cleaned, embedUrl: direct.embedUrl });
+        return;
+      }
+      if (!isShortGoogleMapsUrl(cleaned)) {
+        res.json({ ok: true, resolvedUrl: cleaned, embedUrl: null });
+        return;
+      }
+
+      let current = cleaned;
+      for (let hop = 0; hop < 5; hop++) {
+        const currentParsed = new URL(current);
+        if (!isValidGoogleMapsHost(currentParsed)) break;
+        const response = await fetch(current, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+        });
+        const location = response.headers.get('location');
+        if (location && response.status >= 300 && response.status < 400) {
+          const nextUrl = new URL(location, current).toString();
+          current = nextUrl;
+          const resolvedCheck = resolveGoogleMapsEmbedUrl(current);
+          if (resolvedCheck.embedUrl) {
+            res.json({ ok: true, resolvedUrl: current, embedUrl: resolvedCheck.embedUrl });
+            return;
+          }
+        } else {
+          break;
+        }
+      }
+
+      const finalCheck = resolveGoogleMapsEmbedUrl(current);
+      res.json({ ok: true, resolvedUrl: current, embedUrl: finalCheck.embedUrl });
+    } catch {
+      res.json({ ok: true, resolvedUrl: cleaned, embedUrl: null });
     }
   });
 
@@ -403,7 +466,7 @@ async function startServer() {
   });
 
   // Update site settings / hero / features / about / ppdb / programs
-  app.put('/api/cms/settings', requireAdminAuth, (req: Request, res: Response) => {
+  app.put('/api/cms/settings', requireAdminAuth, async (req: Request, res: Response) => {
     const store = ensureStore();
     const body = req.body || {};
 
@@ -412,18 +475,61 @@ async function startServer() {
         ...store.cms.siteConfig.socialLinks,
         ...(body.siteConfig.socialLinks || {}),
       };
-      const rawMapUrl = typeof body.siteConfig.mapUrl === 'string' ? body.siteConfig.mapUrl.trim() : store.cms.siteConfig.mapUrl;
+      const rawMapUrl =
+        typeof body.siteConfig.mapUrl === 'string'
+          ? extractGoogleMapsIframeSrc(body.siteConfig.mapUrl)
+          : store.cms.siteConfig.mapUrl;
       const safeMapUrl =
         rawMapUrl === ''
           ? ''
           : isSafeAssetUrl(rawMapUrl) && /^https?:\/\//i.test(rawMapUrl)
             ? rawMapUrl
             : store.cms.siteConfig.mapUrl;
+
+      let safeMapEmbedUrl = '';
+      if (typeof body.siteConfig.mapEmbedUrl === 'string' && body.siteConfig.mapEmbedUrl.trim()) {
+        const checkProvided = resolveGoogleMapsEmbedUrl(safeMapUrl, body.siteConfig.mapEmbedUrl);
+        safeMapEmbedUrl = checkProvided.embedUrl || '';
+      }
+      if (!safeMapEmbedUrl && safeMapUrl) {
+        const direct = resolveGoogleMapsEmbedUrl(safeMapUrl);
+        if (direct.embedUrl) {
+          safeMapEmbedUrl = direct.embedUrl;
+        } else if (isShortGoogleMapsUrl(safeMapUrl)) {
+          try {
+            let current = safeMapUrl;
+            for (let hop = 0; hop < 5; hop++) {
+              const currentParsed = new URL(current);
+              if (!isValidGoogleMapsHost(currentParsed)) break;
+              const resp = await fetch(current, {
+                method: 'GET',
+                redirect: 'manual',
+                headers: { 'User-Agent': 'Mozilla/5.0' },
+              });
+              const loc = resp.headers.get('location');
+              if (loc && resp.status >= 300 && resp.status < 400) {
+                current = new URL(loc, current).toString();
+                const attempt = resolveGoogleMapsEmbedUrl(current);
+                if (attempt.embedUrl) {
+                  safeMapEmbedUrl = attempt.embedUrl;
+                  break;
+                }
+              } else {
+                break;
+              }
+            }
+          } catch {
+            // Keep safeMapEmbedUrl empty if short link cannot be expanded offline
+          }
+        }
+      }
+
       store.cms.siteConfig = {
         ...store.cms.siteConfig,
         ...body.siteConfig,
         socialLinks: mergedSocial,
         mapUrl: safeMapUrl,
+        mapEmbedUrl: safeMapEmbedUrl,
         logoUrl: sanitizeImageOrLogoUrl(body.siteConfig.logoUrl, store.cms.siteConfig.logoUrl),
       };
     }

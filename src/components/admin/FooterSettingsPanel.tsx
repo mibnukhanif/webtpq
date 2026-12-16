@@ -8,11 +8,20 @@ import {
   Save,
   CheckCircle2,
   ExternalLink,
-  Maximize2,
   PanelBottom,
+  Loader2,
 } from 'lucide-react';
 import type { SiteConfig } from '../../types/cms';
-import { isSafeAssetUrl, resolveGoogleMapsUrl } from '../../utils/cmsLogic';
+import { resolveShortGoogleMapsUrl } from '../../services/cmsService';
+import {
+  extractGoogleMapsIframeSrc,
+  isSafeAssetUrl,
+  isShortGoogleMapsUrl,
+  isValidGoogleMapsHost,
+  resolveGoogleMapsEmbedUrl,
+  resolveGoogleMapsUrl,
+} from '../../utils/cmsLogic';
+import { GoogleMapsPreview } from '../GoogleMapsPreview';
 import { SiteLogo } from '../SiteLogo';
 
 interface FooterSettingsPanelProps {
@@ -23,6 +32,7 @@ interface FooterSettingsPanelProps {
 export function FooterSettingsPanel({ siteConfig, onSaveSiteConfig }: FooterSettingsPanelProps) {
   const [form, setForm] = useState<SiteConfig>(siteConfig);
   const [saving, setSaving] = useState(false);
+  const [resolvingMap, setResolvingMap] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -30,17 +40,72 @@ export function FooterSettingsPanel({ siteConfig, onSaveSiteConfig }: FooterSett
     setForm(siteConfig);
   }, [siteConfig]);
 
-  const resolvedMapHref = resolveGoogleMapsUrl(form.mapUrl, form.mapLabel, form.address);
+  const cleanedMapInput = extractGoogleMapsIframeSrc(form.mapUrl);
+  const resolvedMapHref = resolveGoogleMapsUrl(cleanedMapInput, form.mapLabel, form.address);
+  const mapEmbedCheck = resolveGoogleMapsEmbedUrl(cleanedMapInput, form.mapEmbedUrl);
+
+  useEffect(() => {
+    if (!cleanedMapInput || !isShortGoogleMapsUrl(cleanedMapInput) || form.mapEmbedUrl) {
+      return;
+    }
+    let active = true;
+    setResolvingMap(true);
+    const timer = window.setTimeout(() => {
+      resolveShortGoogleMapsUrl(cleanedMapInput)
+        .then((res) => {
+          if (!active) return;
+          if (res.embedUrl) {
+            setForm((prev) =>
+              extractGoogleMapsIframeSrc(prev.mapUrl) === cleanedMapInput
+                ? { ...prev, mapEmbedUrl: res.embedUrl || '' }
+                : prev
+            );
+          }
+        })
+        .finally(() => {
+          if (active) setResolvingMap(false);
+        });
+    }, 350);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [cleanedMapInput, form.mapEmbedUrl]);
+
+  const handleMapUrlChange = (rawValue: string) => {
+    const normalized = extractGoogleMapsIframeSrc(rawValue);
+    const direct = resolveGoogleMapsEmbedUrl(normalized);
+    setForm((prev) => ({
+      ...prev,
+      mapUrl: normalized,
+      mapEmbedUrl: direct.embedUrl || '',
+    }));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setNotice('');
 
-    const rawMapUrl = (form.mapUrl || '').trim();
-    if (rawMapUrl && !(isSafeAssetUrl(rawMapUrl) && /^https?:\/\//i.test(rawMapUrl))) {
-      setError('Link Google Maps harus berupa URL valid (diawali https:// atau http://).');
-      return;
+    const rawMapUrl = extractGoogleMapsIframeSrc(form.mapUrl);
+    if (rawMapUrl) {
+      let parsedMap: URL | null = null;
+      try {
+        parsedMap = new URL(rawMapUrl);
+      } catch {
+        parsedMap = null;
+      }
+      if (
+        !parsedMap ||
+        !(isSafeAssetUrl(rawMapUrl) && /^https?:\/\//i.test(rawMapUrl)) ||
+        !isValidGoogleMapsHost(parsedMap)
+      ) {
+        setError(
+          'Link Google Maps tidak valid. Gunakan link resmi Google Maps (google.com/maps, maps.app.goo.gl, atau goo.gl/maps).'
+        );
+        return;
+      }
     }
 
     const socialEntries = Object.entries(form.socialLinks) as [
@@ -57,6 +122,17 @@ export function FooterSettingsPanel({ siteConfig, onSaveSiteConfig }: FooterSett
 
     setSaving(true);
     try {
+      let nextEmbedUrl = rawMapUrl
+        ? resolveGoogleMapsEmbedUrl(rawMapUrl, form.mapEmbedUrl).embedUrl || ''
+        : '';
+
+      if (rawMapUrl && !nextEmbedUrl && isShortGoogleMapsUrl(rawMapUrl)) {
+        const expanded = await resolveShortGoogleMapsUrl(rawMapUrl);
+        if (expanded.embedUrl) {
+          nextEmbedUrl = expanded.embedUrl;
+        }
+      }
+
       const updatedConfig: SiteConfig = {
         ...siteConfig,
         shortAddress: form.shortAddress.trim(),
@@ -67,6 +143,7 @@ export function FooterSettingsPanel({ siteConfig, onSaveSiteConfig }: FooterSett
         website: form.website.trim(),
         mapLabel: form.mapLabel.trim(),
         mapUrl: rawMapUrl,
+        mapEmbedUrl: nextEmbedUrl,
         copyrightText: form.copyrightText.trim(),
         socialLinks: {
           facebook: form.socialLinks.facebook.trim(),
@@ -139,52 +216,53 @@ export function FooterSettingsPanel({ siteConfig, onSaveSiteConfig }: FooterSett
 
             <div>
               <label htmlFor="ftr-map-url" className="block text-xs font-bold text-slate-700 mb-1">
-                Link Google Maps (Dibuka saat ikon perbesar diklik)
+                Link Google Maps (Link Bagikan, Link Pendek, atau Embed URL)
               </label>
               <input
                 id="ftr-map-url"
-                type="url"
+                type="text"
                 value={form.mapUrl}
-                onChange={(e) => setForm({ ...form, mapUrl: e.target.value })}
-                placeholder="https://maps.app.goo.gl/... atau https://www.google.com/maps/..."
+                onChange={(e) => handleMapUrlChange(e.target.value)}
+                placeholder="https://maps.app.goo.gl/... atau https://www.google.com/maps/place/..."
                 className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl"
               />
-              <p className="text-[11px] text-slate-500 mt-1">
-                Jika dikosongkan, sistem otomatis mengarahkan pencarian Google Maps berdasarkan label dan alamat TPQ.
-              </p>
+              <div className="mt-1.5 flex items-center gap-1.5 text-[11px]">
+                {resolvingMap ? (
+                  <span className="inline-flex items-center gap-1 text-[#0E5A52] font-medium">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Mengonversi link pendek Google Maps ke preview embed...
+                  </span>
+                ) : cleanedMapInput && mapEmbedCheck.embedUrl ? (
+                  <span className="text-[#15803D] font-medium">
+                    Link Google Maps valid dan siap ditampilkan di preview peta footer.
+                  </span>
+                ) : cleanedMapInput && !mapEmbedCheck.isValidInput ? (
+                  <span className="text-red-600 font-medium">
+                    Link tidak dikenali sebagai tautan resmi Google Maps.
+                  </span>
+                ) : (
+                  <span className="text-slate-500">
+                    Mendukung link Bagikan (Share), link pendek maps.app.goo.gl, URL koordinat, maupun kode embed Google Maps.
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Live Mini-Map Preview */}
+          {/* Live Google Maps Embed Preview */}
           <div className="lg:col-span-5 bg-[#0B4B44] rounded-2xl p-4 text-white space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold">Preview Widget Lokasi TPQ (Footer)</span>
-              <span className="text-[11px] text-emerald-200/80">Klik ikon perbesar</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold">Preview Google Maps Asli (Footer)</span>
+              <span className="text-[11px] text-emerald-200/80">Geser & zoom aktif</span>
             </div>
-            <div className="relative rounded-xl overflow-hidden bg-[#D9ECE7] h-28 border border-white/20 p-2.5 flex items-center justify-center">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 200 100"
-                className="absolute inset-0 w-full h-full opacity-70"
-              >
-                <path d="M0 30 L200 50 M40 0 L60 100 M140 0 L120 100" stroke="#99C7BD" strokeWidth="6" fill="none" />
-                <path d="M0 75 L200 20" stroke="#FFFFFF" strokeWidth="4" fill="none" />
-              </svg>
-              <div className="relative z-10 flex items-center gap-1.5 bg-white/95 text-[#0D3B36] px-2.5 py-1 rounded-lg shadow text-[11px] font-bold">
-                <MapPin className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                <span className="truncate max-w-[150px]">{form.mapLabel || form.siteName}</span>
-              </div>
-              <a
-                href={resolvedMapHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Preview buka lokasi TPQ di Google Maps"
-                title="Buka di Google Maps"
-                className="absolute top-2 right-2 z-10 w-7 h-7 rounded bg-white/95 text-slate-700 flex items-center justify-center hover:bg-white shadow-xs transition-colors"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-              </a>
-            </div>
+            <GoogleMapsPreview
+              mapUrl={form.mapUrl}
+              mapEmbedUrl={form.mapEmbedUrl}
+              mapLabel={form.mapLabel}
+              address={form.address}
+              siteName={form.siteName}
+              heightClass="h-36"
+            />
           </div>
         </div>
       </div>
