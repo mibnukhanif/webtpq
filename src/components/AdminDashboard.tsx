@@ -73,12 +73,12 @@ interface AdminDashboardProps {
 
 const NAV_ITEMS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: 'overview', label: 'Ringkasan', icon: <LayoutDashboard className="w-4 h-4" /> },
-  { id: 'logo', label: 'Logo & Identitas', icon: <ImageIcon className="w-4 h-4" /> },
-  { id: 'footer', label: 'Footer & Lokasi', icon: <MapPin className="w-4 h-4" /> },
+  { id: 'ppdb', label: 'Daftar PPDB', icon: <GraduationCap className="w-4 h-4" /> },
   { id: 'content', label: 'Konten Beranda', icon: <Sliders className="w-4 h-4" /> },
+  { id: 'logo', label: 'Logo & Identitas', icon: <ImageIcon className="w-4 h-4" /> },
   { id: 'articles', label: 'Artikel & Blog', icon: <FileText className="w-4 h-4" /> },
   { id: 'gallery', label: 'Galeri Foto', icon: <Images className="w-4 h-4" /> },
-  { id: 'ppdb', label: 'Daftar PPDB', icon: <GraduationCap className="w-4 h-4" /> },
+  { id: 'footer', label: 'Footer & Lokasi', icon: <MapPin className="w-4 h-4" /> },
   { id: 'spreadsheet', label: 'Spreadsheet & Akun', icon: <FileSpreadsheet className="w-4 h-4" /> },
 ];
 
