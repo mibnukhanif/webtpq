@@ -10,7 +10,7 @@
  * Ubah menjadi false (atau atur env VITE_IS_PREVIEW=false di Vercel/hosting)
  * untuk membaca & menyimpan data asli langsung dari Google Spreadsheet.
  */
-const DEFAULT_IS_PREVIEW = true;
+const DEFAULT_IS_PREVIEW = false;
 
 export const IS_PREVIEW =
   import.meta.env.VITE_IS_PREVIEW === 'false'
@@ -25,4 +25,4 @@ export const IS_PREVIEW =
  */
 export const APPS_SCRIPT_URL =
   import.meta.env.VITE_APPS_SCRIPT_URL ||
-  'https://script.google.com/macros/s/GANTI_DENGAN_ID_DEPLOYMENT_ANDA/exec';
+  'https://script.google.com/macros/s/AKfycbwqAA8J1aUTSkZK17hlYseh78Nj-GL_qvJvN0FW34kXnfr3FZ07E-1kZGXa5i0WfYeI5Q/exec';
