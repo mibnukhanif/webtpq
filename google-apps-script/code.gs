@@ -18,6 +18,9 @@
  */
 
 var SHEET_SETTINGS = 'Settings';
+var SHEET_KONTEN_BERANDA = 'KontenBeranda';
+var SHEET_LOGO_IDENTITAS = 'LogoIdentitas';
+var SHEET_FOOTER_LOKASI = 'FooterLokasi';
 var SHEET_PROGRAMS = 'Programs';
 var SHEET_FACILITIES = 'Facilities';
 var SHEET_ARTICLES = 'Articles';
@@ -26,6 +29,60 @@ var SHEET_REGISTRATIONS = 'Registrations';
 var SHEET_AUTH = 'AdminAuth';
 var TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 jam
 
+var LOGO_IDENTITAS_COLUMNS = ['field', 'value', 'description'];
+var LOGO_IDENTITAS_FIELDS = [
+  { key: 'siteName', description: 'Nama Lembaga TPQ' },
+  { key: 'tagline', description: 'Tagline / Semboyan Lembaga' },
+  { key: 'logoUrl', description: 'URL Gambar atau Data URI Logo' },
+];
+var KONTEN_BERANDA_COLUMNS = ['section', 'field', 'value', 'description'];
+var KONTEN_BERANDA_HERO_FIELDS = [
+  { key: 'welcomeBadge', description: 'Badge Sambutan Hero' },
+  { key: 'title', description: 'Judul Utama Hero' },
+  { key: 'subtitle', description: 'Subjudul Deskripsi Hero' },
+  { key: 'primaryCtaTitle', description: 'Judul Tombol Utama Hero' },
+  { key: 'primaryCtaSubtitle', description: 'Subteks Tombol Utama Hero' },
+  { key: 'secondaryCtaTitle', description: 'Judul Tombol Sekunder Hero' },
+  { key: 'secondaryCtaSubtitle', description: 'Subteks Tombol Sekunder Hero' },
+  { key: 'videoUrl', description: 'Link Video YouTube Hero (Tombol Profil TPQ)' },
+  { key: 'heroImageUrl', description: 'URL atau Data URI Gambar Hero' },
+];
+var KONTEN_BERANDA_ABOUT_FIELDS = [
+  { key: 'badge', description: 'Label Badge Tentang Kami' },
+  { key: 'title', description: 'Judul Tentang Kami' },
+  { key: 'videoUrl', description: 'Link Video YouTube (Tentang Kami & Video Profil)' },
+  { key: 'description', description: 'Ringkasan Tentang Kami (Tampil di Beranda)' },
+  { key: 'fullStory', description: 'Isi Lengkap Popup Tentang Kami (Tombol Selengkapnya)' },
+  { key: 'vision', description: 'Visi TPQ' },
+  { key: 'mission', description: 'Misi TPQ (satu poin per baris)' },
+  { key: 'ctaText', description: 'Teks Tombol Selengkapnya' },
+  { key: 'imageUrl', description: 'Foto Gedung TPQ (Popup & Fallback Thumbnail)' },
+];
+var KONTEN_BERANDA_PPDB_FIELDS = [
+  { key: 'badge', description: 'Label Badge Banner PPDB' },
+  { key: 'title', description: 'Judul Banner PPDB' },
+  { key: 'academicYear', description: 'Tahun Ajaran PPDB' },
+  { key: 'buttonText', description: 'Teks Tombol Banner PPDB' },
+  { key: 'highlights', description: 'Poin Keunggulan Banner PPDB (satu poin per baris)' },
+  { key: 'isOpen', description: 'Status PPDB Dibuka (true / false)' },
+];
+var FOOTER_LOKASI_COLUMNS = ['field', 'value', 'description'];
+var FOOTER_LOKASI_FIELDS = [
+  { key: 'mapLabel', description: 'Label Pin Peta Lokasi TPQ' },
+  { key: 'mapUrl', description: 'Link Google Maps (Link Bagikan, Link Pendek, atau Embed)' },
+  { key: 'mapEmbedUrl', description: 'URL Embed Google Maps (Terisi Otomatis)' },
+  { key: 'address', description: 'Alamat Lengkap (Kolom Alamat Footer)' },
+  { key: 'shortAddress', description: 'Alamat Singkat (Top Bar Atas)' },
+  { key: 'phone', description: 'Nomor Telepon (Header & Footer)' },
+  { key: 'whatsapp', description: 'Nomor WhatsApp Admin (Tujuan Formulir PPDB)' },
+  { key: 'email', description: 'Email Resmi' },
+  { key: 'website', description: 'Domain Website' },
+  { key: 'copyrightText', description: 'Teks Copyright Footer' },
+  { key: 'facebook', description: 'Link Facebook' },
+  { key: 'instagram', description: 'Link Instagram' },
+  { key: 'youtube', description: 'Link YouTube' },
+  { key: 'tiktok', description: 'Link TikTok' },
+];
 var PROGRAM_COLUMNS = ['id', 'title', 'level', 'schedule', 'description'];
 var FACILITY_COLUMNS = ['id', 'title', 'category', 'description', 'icon'];
 var ARTICLE_COLUMNS = [
@@ -324,6 +381,9 @@ function getSpreadsheet_() {
 function ensureSheets_() {
   var ss = getSpreadsheet_();
   var settingsResult = ensureSheetHeaders_(ss, SHEET_SETTINGS, ['section', 'jsonValue']);
+  var kontenBerandaResult = ensureSheetHeaders_(ss, SHEET_KONTEN_BERANDA, KONTEN_BERANDA_COLUMNS);
+  var logoIdentitasResult = ensureSheetHeaders_(ss, SHEET_LOGO_IDENTITAS, LOGO_IDENTITAS_COLUMNS);
+  var footerLokasiResult = ensureSheetHeaders_(ss, SHEET_FOOTER_LOKASI, FOOTER_LOKASI_COLUMNS);
   var programsResult = ensureSheetHeaders_(ss, SHEET_PROGRAMS, PROGRAM_COLUMNS);
   var facilitiesResult = ensureSheetHeaders_(ss, SHEET_FACILITIES, FACILITY_COLUMNS);
   ensureSheetHeaders_(ss, SHEET_ARTICLES, ARTICLE_COLUMNS);
@@ -340,6 +400,27 @@ function ensureSheets_() {
   // Migrasi otomatis sheet tabel jika berasal dari versi spreadsheet sebelumnya atau kosong
   var defaults = getDefaultCmsData_();
   var settingsMap = readSettingsMap_();
+  var existingSiteConfig = mergeSiteConfigWithDefaults_(
+    defaults.siteConfig,
+    settingsMap.siteConfig
+  );
+  if (kontenBerandaResult.sheet.getLastRow() < 2) {
+    syncKontenBerandaSheet_({
+      hero: mergeObjects_(defaults.hero, settingsMap.hero),
+      features:
+        Array.isArray(settingsMap.features) && settingsMap.features.length
+          ? settingsMap.features
+          : defaults.features,
+      about: mergeAboutWithDefaults_(defaults.about, settingsMap.about),
+      ppdb: mergePpdbWithDefaults_(defaults.ppdb, settingsMap.ppdb),
+    });
+  }
+  if (logoIdentitasResult.sheet.getLastRow() < 2) {
+    syncLogoIdentitasSheet_(existingSiteConfig);
+  }
+  if (footerLokasiResult.sheet.getLastRow() < 2) {
+    syncFooterLokasiSheet_(existingSiteConfig);
+  }
   if (programsResult.sheet.getLastRow() < 2 && (programsResult.created || settingsMap.programs === undefined)) {
     var progSeed = Array.isArray(settingsMap.programs) ? settingsMap.programs : defaults.programs;
     replaceTableRows_(SHEET_PROGRAMS, progSeed, PROGRAM_COLUMNS);
@@ -407,6 +488,274 @@ function readSettingsMap_() {
   return map;
 }
 
+function mergeSiteConfigWithDefaults_(defaultsCfg, overrideCfg) {
+  var merged = mergeObjects_(defaultsCfg || {}, overrideCfg || {});
+  merged.socialLinks = mergeObjects_(
+    (defaultsCfg && defaultsCfg.socialLinks) || {},
+    (overrideCfg && overrideCfg.socialLinks) || {}
+  );
+  if (!merged.logoUrl && defaultsCfg && defaultsCfg.logoUrl) {
+    merged.logoUrl = defaultsCfg.logoUrl;
+  }
+  return merged;
+}
+
+function mergeAboutWithDefaults_(defaultsAbout, overrideAbout) {
+  var merged = mergeObjects_(defaultsAbout || {}, overrideAbout || {});
+  if (!Array.isArray(merged.mission) || merged.mission.length === 0) {
+    merged.mission = (defaultsAbout && defaultsAbout.mission) || [];
+  }
+  if (!Array.isArray(merged.stats) || merged.stats.length === 0) {
+    merged.stats = (defaultsAbout && defaultsAbout.stats) || [];
+  }
+  return merged;
+}
+
+function mergePpdbWithDefaults_(defaultsPpdb, overridePpdb) {
+  var merged = mergeObjects_(defaultsPpdb || {}, overridePpdb || {});
+  if (!Array.isArray(merged.highlights) || merged.highlights.length === 0) {
+    merged.highlights = (defaultsPpdb && defaultsPpdb.highlights) || [];
+  }
+  return merged;
+}
+
+function readLogoIdentitasMap_() {
+  var sheet = getSpreadsheet_().getSheetByName(SHEET_LOGO_IDENTITAS);
+  var values = {};
+  if (!sheet || sheet.getLastRow() < 2) {
+    return { hasSheetData: false, values: values };
+  }
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  var count = 0;
+  for (var i = 0; i < rows.length; i++) {
+    var key = String(rows[i][0] || '').trim();
+    if (!key) continue;
+    values[key] = rows[i][1] === null || rows[i][1] === undefined ? '' : String(rows[i][1]);
+    count++;
+  }
+  return { hasSheetData: count > 0, values: values };
+}
+
+function syncLogoIdentitasSheet_(siteConfig) {
+  var sheet = getSpreadsheet_().getSheetByName(SHEET_LOGO_IDENTITAS);
+  if (!sheet) return;
+  var cfg = siteConfig || {};
+  var rows = LOGO_IDENTITAS_FIELDS.map(function (item) {
+    var val = cfg[item.key] !== undefined && cfg[item.key] !== null ? String(cfg[item.key]) : '';
+    if (val.length > 49500) {
+      throw new Error(
+        'Ukuran data "' +
+          item.key +
+          '" melebihi batas 50.000 karakter sel Google Sheets. Gunakan URL gambar eksternal atau ukuran lebih kecil.'
+      );
+    }
+    return [item.key, val, item.description];
+  });
+
+  if (sheet.getLastRow() >= 2) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, LOGO_IDENTITAS_COLUMNS.length).clearContent();
+  }
+  var range = sheet.getRange(2, 1, rows.length, LOGO_IDENTITAS_COLUMNS.length);
+  range.setNumberFormat('@');
+  range.setValues(rows);
+  SpreadsheetApp.flush();
+}
+
+function readKontenBerandaMap_() {
+  var sheet = getSpreadsheet_().getSheetByName(SHEET_KONTEN_BERANDA);
+  var result = {
+    hasSheetData: false,
+    hero: {},
+    featuresTitleById: {},
+    about: {},
+    statsById: {},
+    ppdb: {},
+  };
+  if (!sheet || sheet.getLastRow() < 2) return result;
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    var sec = String(rows[i][0] || '').trim();
+    var field = String(rows[i][1] || '').trim();
+    if (!sec || !field) continue;
+    var rawVal = rows[i][2];
+    var strVal = rawVal === null || rawVal === undefined ? '' : String(rawVal);
+    result.hasSheetData = true;
+
+    if (sec === 'hero') {
+      result.hero[field] = strVal;
+    } else if (sec === 'features') {
+      var featMatch = /^(.+)\.title$/.exec(field);
+      var featId = featMatch ? featMatch[1] : field;
+      result.featuresTitleById[featId] = strVal;
+    } else if (sec === 'about') {
+      var statMatch = /^(.+)\.(value|label)$/.exec(field);
+      if (statMatch) {
+        if (!result.statsById[statMatch[1]]) result.statsById[statMatch[1]] = {};
+        result.statsById[statMatch[1]][statMatch[2]] = strVal;
+      } else if (field === 'mission') {
+        result.about.mission = strVal
+          .split(/\r?\n/)
+          .map(function (line) {
+            return line.trim();
+          })
+          .filter(Boolean);
+      } else {
+        result.about[field] = strVal;
+      }
+    } else if (sec === 'ppdb') {
+      if (field === 'highlights') {
+        result.ppdb.highlights = strVal
+          .split(/\r?\n/)
+          .map(function (line) {
+            return line.trim();
+          })
+          .filter(Boolean);
+      } else if (field === 'isOpen') {
+        result.ppdb.isOpen = String(strVal).trim().toLowerCase() !== 'false';
+      } else {
+        result.ppdb[field] = strVal;
+      }
+    }
+  }
+  return result;
+}
+
+function syncKontenBerandaSheet_(data) {
+  var sheet = getSpreadsheet_().getSheetByName(SHEET_KONTEN_BERANDA);
+  if (!sheet) return;
+  var defaults = getDefaultCmsData_();
+  var hero = mergeObjects_(defaults.hero, (data && data.hero) || {});
+  var features =
+    data && Array.isArray(data.features) && data.features.length ? data.features : defaults.features;
+  var about = mergeAboutWithDefaults_(defaults.about, (data && data.about) || {});
+  var ppdb = mergePpdbWithDefaults_(defaults.ppdb, (data && data.ppdb) || {});
+
+  var rows = [];
+  for (var hi = 0; hi < KONTEN_BERANDA_HERO_FIELDS.length; hi++) {
+    var hf = KONTEN_BERANDA_HERO_FIELDS[hi];
+    var hv = hero[hf.key] !== undefined && hero[hf.key] !== null ? String(hero[hf.key]) : '';
+    if (hv.length > 49500) {
+      throw new Error(
+        'Ukuran data "hero.' +
+          hf.key +
+          '" melebihi batas 50.000 karakter sel Google Sheets. Gunakan URL gambar atau ukuran lebih kecil.'
+      );
+    }
+    rows.push(['hero', hf.key, hv, hf.description]);
+  }
+
+  for (var fi = 0; fi < features.length; fi++) {
+    var feat = features[fi];
+    var fId = String((feat && feat.id) || 'feat-' + (fi + 1));
+    var fTitle = feat && feat.title !== undefined && feat.title !== null ? String(feat.title) : '';
+    rows.push(['features', fId + '.title', fTitle, 'Judul Pilar Keunggulan #' + (fi + 1)]);
+  }
+
+  for (var ai = 0; ai < KONTEN_BERANDA_ABOUT_FIELDS.length; ai++) {
+    var af = KONTEN_BERANDA_ABOUT_FIELDS[ai];
+    var av = '';
+    if (af.key === 'mission') {
+      av = Array.isArray(about.mission) ? about.mission.join('\n') : String(about.mission || '');
+    } else {
+      av = about[af.key] !== undefined && about[af.key] !== null ? String(about[af.key]) : '';
+    }
+    if (av.length > 49500) {
+      throw new Error(
+        'Ukuran data "about.' +
+          af.key +
+          '" melebihi batas 50.000 karakter sel Google Sheets. Gunakan URL gambar atau ukuran lebih kecil.'
+      );
+    }
+    rows.push(['about', af.key, av, af.description]);
+  }
+
+  for (var si = 0; si < about.stats.length; si++) {
+    var st = about.stats[si];
+    var sId = String((st && st.id) || 'stat-' + (si + 1));
+    rows.push([
+      'about',
+      sId + '.value',
+      st && st.value !== undefined && st.value !== null ? String(st.value) : '',
+      'Angka Statistik #' + (si + 1),
+    ]);
+    rows.push([
+      'about',
+      sId + '.label',
+      st && st.label !== undefined && st.label !== null ? String(st.label) : '',
+      'Label Statistik #' + (si + 1),
+    ]);
+  }
+
+  for (var pi = 0; pi < KONTEN_BERANDA_PPDB_FIELDS.length; pi++) {
+    var pf = KONTEN_BERANDA_PPDB_FIELDS[pi];
+    var pv = '';
+    if (pf.key === 'highlights') {
+      pv = Array.isArray(ppdb.highlights)
+        ? ppdb.highlights.join('\n')
+        : String(ppdb.highlights || '');
+    } else if (pf.key === 'isOpen') {
+      pv = ppdb.isOpen === false ? 'false' : 'true';
+    } else {
+      pv = ppdb[pf.key] !== undefined && ppdb[pf.key] !== null ? String(ppdb[pf.key]) : '';
+    }
+    rows.push(['ppdb', pf.key, pv, pf.description]);
+  }
+
+  if (sheet.getLastRow() >= 2) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, KONTEN_BERANDA_COLUMNS.length).clearContent();
+  }
+  var range = sheet.getRange(2, 1, rows.length, KONTEN_BERANDA_COLUMNS.length);
+  range.setNumberFormat('@');
+  range.setValues(rows);
+  SpreadsheetApp.flush();
+}
+
+function readFooterLokasiMap_() {
+  var sheet = getSpreadsheet_().getSheetByName(SHEET_FOOTER_LOKASI);
+  var values = {};
+  if (!sheet || sheet.getLastRow() < 2) {
+    return { hasSheetData: false, values: values };
+  }
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  var count = 0;
+  for (var i = 0; i < rows.length; i++) {
+    var key = String(rows[i][0] || '').trim();
+    if (!key) continue;
+    values[key] = rows[i][1] === null || rows[i][1] === undefined ? '' : String(rows[i][1]);
+    count++;
+  }
+  return { hasSheetData: count > 0, values: values };
+}
+
+function syncFooterLokasiSheet_(siteConfig) {
+  var sheet = getSpreadsheet_().getSheetByName(SHEET_FOOTER_LOKASI);
+  if (!sheet) return;
+  var cfg = siteConfig || {};
+  var social = cfg.socialLinks || {};
+  var rows = FOOTER_LOKASI_FIELDS.map(function (item) {
+    var val = '';
+    if (
+      item.key === 'facebook' ||
+      item.key === 'instagram' ||
+      item.key === 'youtube' ||
+      item.key === 'tiktok'
+    ) {
+      val = social[item.key] !== undefined && social[item.key] !== null ? String(social[item.key]) : '';
+    } else {
+      val = cfg[item.key] !== undefined && cfg[item.key] !== null ? String(cfg[item.key]) : '';
+    }
+    return [item.key, val, item.description];
+  });
+
+  if (sheet.getLastRow() >= 2) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, FOOTER_LOKASI_COLUMNS.length).clearContent();
+  }
+  var range = sheet.getRange(2, 1, rows.length, FOOTER_LOKASI_COLUMNS.length);
+  range.setNumberFormat('@');
+  range.setValues(rows);
+  SpreadsheetApp.flush();
+}
+
 function saveSettingsSections_(sections) {
   if (sections && sections.siteConfig) {
     var cfg = sections.siteConfig;
@@ -454,7 +803,21 @@ function saveSettingsSections_(sections) {
     }
   }
 
-  // Sinkronkan sheet tabel Programs & Facilities agar mudah dibaca & diedit di Google Sheets
+  // Sinkronkan sheet KontenBeranda, LogoIdentitas, FooterLokasi, Programs & Facilities
+  if (sections && (sections.hero || sections.features || sections.about || sections.ppdb)) {
+    var currentSettings = readSettingsMap_();
+    var defaults = getDefaultCmsData_();
+    syncKontenBerandaSheet_({
+      hero: sections.hero || currentSettings.hero || defaults.hero,
+      features: sections.features || currentSettings.features || defaults.features,
+      about: sections.about || currentSettings.about || defaults.about,
+      ppdb: sections.ppdb || currentSettings.ppdb || defaults.ppdb,
+    });
+  }
+  if (sections && sections.siteConfig) {
+    syncLogoIdentitasSheet_(sections.siteConfig);
+    syncFooterLokasiSheet_(sections.siteConfig);
+  }
   if (Array.isArray(sections.programs)) {
     replaceTableRows_(SHEET_PROGRAMS, sections.programs, PROGRAM_COLUMNS);
   }
@@ -617,6 +980,9 @@ function readFullCmsData_(includePrivate) {
   var defaults = getDefaultCmsData_();
   var settings = readSettingsMap_();
 
+  var kontenBeranda = readKontenBerandaMap_();
+  var logoIdentitas = readLogoIdentitasMap_();
+  var footerLokasi = readFooterLokasiMap_();
   var tablePrograms = readTableObjects_(SHEET_PROGRAMS, PROGRAM_COLUMNS);
   var tableFacilities = readTableObjects_(SHEET_FACILITIES, FACILITY_COLUMNS);
   var articles = readTableObjects_(SHEET_ARTICLES, ARTICLE_COLUMNS);
@@ -625,39 +991,95 @@ function readFullCmsData_(includePrivate) {
     ? readTableObjects_(SHEET_REGISTRATIONS, REGISTRATION_COLUMNS)
     : [];
 
-  var mergedSiteConfig = mergeObjects_(defaults.siteConfig, settings.siteConfig);
-  if (settings.siteConfig && settings.siteConfig.socialLinks) {
-    mergedSiteConfig.socialLinks = mergeObjects_(
-      defaults.siteConfig.socialLinks,
-      settings.siteConfig.socialLinks
-    );
-  }
-  if (!mergedSiteConfig.logoUrl) {
-    mergedSiteConfig.logoUrl = defaults.siteConfig.logoUrl;
+  var mergedSiteConfig = mergeSiteConfigWithDefaults_(defaults.siteConfig, settings.siteConfig);
+
+  // Terapkan nilai dari sheet LogoIdentitas apabila tersedia (sinkron dua arah Spreadsheet <-> Website)
+  if (logoIdentitas.hasSheetData) {
+    var logoVals = logoIdentitas.values;
+    if (logoVals.siteName !== undefined) mergedSiteConfig.siteName = logoVals.siteName;
+    if (logoVals.tagline !== undefined) mergedSiteConfig.tagline = logoVals.tagline;
+    if (logoVals.logoUrl !== undefined) {
+      mergedSiteConfig.logoUrl = logoVals.logoUrl || defaults.siteConfig.logoUrl;
+    }
   }
 
-  var mergedAbout = mergeObjects_(defaults.about, settings.about);
-  if (!Array.isArray(mergedAbout.mission) || mergedAbout.mission.length === 0) {
-    mergedAbout.mission = defaults.about.mission;
-  }
-  if (!Array.isArray(mergedAbout.stats) || mergedAbout.stats.length === 0) {
-    mergedAbout.stats = defaults.about.stats;
+  // Terapkan nilai dari sheet FooterLokasi apabila tersedia (sinkron dua arah Spreadsheet <-> Website)
+  if (footerLokasi.hasSheetData) {
+    var sheetVals = footerLokasi.values;
+    var socialKeys = ['facebook', 'instagram', 'youtube', 'tiktok'];
+    var flKeys = Object.keys(sheetVals);
+    for (var fi = 0; fi < flKeys.length; fi++) {
+      var fKey = flKeys[fi];
+      if (socialKeys.indexOf(fKey) !== -1) {
+        mergedSiteConfig.socialLinks[fKey] = sheetVals[fKey];
+      } else {
+        mergedSiteConfig[fKey] = sheetVals[fKey];
+      }
+    }
+
+    // Jika admin mengubah mapUrl langsung di sheet FooterLokasi tanpa mengubah mapEmbedUrl,
+    // segarkan mapEmbedUrl otomatis agar lokasi peta tidak tertinggal pada embed lama.
+    var prevMapUrl = settings.siteConfig ? String(settings.siteConfig.mapUrl || '') : '';
+    var prevMapEmbedUrl = settings.siteConfig ? String(settings.siteConfig.mapEmbedUrl || '') : '';
+    if (
+      sheetVals.mapUrl !== undefined &&
+      String(mergedSiteConfig.mapUrl || '') !== prevMapUrl &&
+      String(mergedSiteConfig.mapEmbedUrl || '') === prevMapEmbedUrl
+    ) {
+      mergedSiteConfig.mapEmbedUrl = deriveEmbedFromGoogleMapsUrl_(mergedSiteConfig.mapUrl);
+    }
   }
 
-  var mergedPpdb = mergeObjects_(defaults.ppdb, settings.ppdb);
-  if (!Array.isArray(mergedPpdb.highlights) || mergedPpdb.highlights.length === 0) {
-    mergedPpdb.highlights = defaults.ppdb.highlights;
+  var mergedHero = mergeObjects_(defaults.hero, settings.hero);
+  var mergedFeatures =
+    Array.isArray(settings.features) && settings.features.length
+      ? settings.features.map(function (item) {
+          return mergeObjects_(item, {});
+        })
+      : defaults.features.map(function (item) {
+          return mergeObjects_(item, {});
+        });
+  var mergedAbout = mergeAboutWithDefaults_(defaults.about, settings.about);
+  var mergedPpdb = mergePpdbWithDefaults_(defaults.ppdb, settings.ppdb);
+
+  // Terapkan nilai dari sheet KontenBeranda apabila tersedia (sinkron dua arah Spreadsheet <-> Website)
+  if (kontenBeranda.hasSheetData) {
+    mergedHero = mergeObjects_(mergedHero, kontenBeranda.hero);
+
+    mergedFeatures = mergedFeatures.map(function (feat) {
+      if (kontenBeranda.featuresTitleById[feat.id] !== undefined) {
+        return mergeObjects_(feat, { title: kontenBeranda.featuresTitleById[feat.id] });
+      }
+      return feat;
+    });
+
+    mergedAbout = mergeObjects_(mergedAbout, kontenBeranda.about);
+    if (!Array.isArray(mergedAbout.mission) || mergedAbout.mission.length === 0) {
+      mergedAbout.mission = defaults.about.mission;
+    }
+    mergedAbout.stats = mergedAbout.stats.map(function (stat) {
+      var overrideStat = kontenBeranda.statsById[stat.id];
+      return overrideStat ? mergeObjects_(stat, overrideStat) : stat;
+    });
+
+    mergedPpdb = mergeObjects_(mergedPpdb, kontenBeranda.ppdb);
+    if (!Array.isArray(mergedPpdb.highlights) || mergedPpdb.highlights.length === 0) {
+      mergedPpdb.highlights = defaults.ppdb.highlights;
+    }
   }
 
   return {
-    siteConfig: settings.siteConfig ? mergedSiteConfig : defaults.siteConfig,
-    hero: settings.hero ? mergeObjects_(defaults.hero, settings.hero) : defaults.hero,
+    siteConfig:
+      settings.siteConfig || logoIdentitas.hasSheetData || footerLokasi.hasSheetData
+        ? mergedSiteConfig
+        : defaults.siteConfig,
+    hero: settings.hero || kontenBeranda.hasSheetData ? mergedHero : defaults.hero,
     features:
-      Array.isArray(settings.features) && settings.features.length
-        ? settings.features
+      (Array.isArray(settings.features) && settings.features.length) || kontenBeranda.hasSheetData
+        ? mergedFeatures
         : defaults.features,
-    about: settings.about ? mergedAbout : defaults.about,
-    ppdb: settings.ppdb ? mergedPpdb : defaults.ppdb,
+    about: settings.about || kontenBeranda.hasSheetData ? mergedAbout : defaults.about,
+    ppdb: settings.ppdb || kontenBeranda.hasSheetData ? mergedPpdb : defaults.ppdb,
     programs: tablePrograms,
     facilities: tableFacilities,
     articles: includePrivate
@@ -1039,7 +1461,7 @@ function deriveEmbedFromGoogleMapsUrl_(url) {
   }
 
   var atMatch = /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?)z)?/.exec(candidate);
-  var zoom = (atMatch && atMatch[3]) || '16';
+  var zoom = (atMatch && atMatch[3]) || '15';
   var pinMatch = /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(candidate);
   if (pinMatch) {
     return 'https://www.google.com/maps?q=' + encodeURIComponent(pinMatch[1] + ',' + pinMatch[2]) + '&hl=id&z=' + zoom + '&output=embed';

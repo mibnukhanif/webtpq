@@ -63,7 +63,7 @@ Backend spreadsheet berada pada file `google-apps-script/code.gs`.
 6. *(Opsional — untuk langsung mengisi data contoh ke sheet)*:
    - Pada dropdown fungsi di toolbar atas Apps Script, pilih **`initDefaultSpreadsheetData`**, lalu klik **Run**.
    - Jika muncul dialog otorisasi Google, klik **Review Permissions → pilih akun Google Anda → Advanced → Go to ... (unsafe) → Allow**.
-   - Jika langkah ini dilewati, sheet (`Settings`, `Programs`, `Facilities`, `Articles`, `Gallery`, `Registrations`, `AdminAuth`) tetap akan dibuat dan diisi otomatis saat website pertama kali mengakses Web App.
+   - Jika langkah ini dilewati, sheet (`Settings`, `KontenBeranda`, `LogoIdentitas`, `FooterLokasi`, `Programs`, `Facilities`, `Articles`, `Gallery`, `Registrations`, `AdminAuth`) tetap akan dibuat dan diisi otomatis saat website pertama kali mengakses Web App.
 7. Publikasikan sebagai Web App:
    - Klik **Deploy → New deployment**.
    - Klik ikon gear di sebelah *Select type*, pilih **Web app**.
